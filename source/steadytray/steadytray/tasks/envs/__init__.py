@@ -1,5 +1,20 @@
 import gymnasium as gym
 
+for task_id, runner in (
+    ("F3-Pre-Locomotion", "F3PreLocomotionPPORunnerCfg"),
+    ("F3-Locomotion", "F3LocomotionPPORunnerCfg"),
+):
+    gym.register(
+        id=task_id,
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        disable_env_checker=True,
+        kwargs={
+            "env_cfg_entry_point": f"{__name__}.f3_locomotion_env_cfg:F3LocomotionEnvCfg",
+            "play_env_cfg_entry_point": f"{__name__}.f3_locomotion_env_cfg:F3LocomotionPlayEnvCfg",
+            "rsl_rl_cfg_entry_point": f"steadytray.tasks.agents.f3_rsl_rl_ppo_cfg:{runner}",
+        },
+    )
+
 gym.register(
     id="G1-Steady-Tray-Pre-Locomotion",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
