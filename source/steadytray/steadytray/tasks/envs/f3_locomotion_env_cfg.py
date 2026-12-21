@@ -56,11 +56,8 @@ class F3LocomotionEnvCfg(RobotEnvCfg):
                     "robot", joint_names=list(F3_POLICY_JOINTS), preserve_order=True
                 )
 
-        self.events.tray_holder_friction = None
-        self.events.random_tray_holder_mass = None
-        self.events.physics_material.params["asset_cfg"] = SceneEntityCfg("robot")
         self.rewards.undesired_contacts.params["sensor_cfg"] = SceneEntityCfg(
-            "contact_forces", body_names="(?!.*_ankle_roll_link$).*"
+            "contact_forces", body_names="(?!.*(ankle_roll|tray_holder).*).*"
         )
         # The settled pelvis is about 0.858 m high. The torso origin is 0.0925 m above it.
         self.rewards.torso_height.params["target_height"] = 0.95
@@ -75,14 +72,8 @@ class F3LocomotionPlayEnvCfg(F3LocomotionEnvCfg):
 
     def __post_init__(self):
         super().__post_init__()
-        self.scene.num_envs = 16
+        self.scene.num_envs = 12
         self.scene.terrain.terrain_generator.num_rows = 2
-        self.scene.terrain.terrain_generator.num_cols = 8
-        # Follow the first robot even when its terrain tile is far from the world origin.
-        self.viewer.origin_type = "asset_root"
-        self.viewer.asset_name = "robot"
-        self.viewer.eye = (3.0, 2.0, 1.0)
-        self.viewer.lookat = (0.0, 0.0, 0.0)
+        self.scene.terrain.terrain_generator.num_cols = 5
+
         self.commands.base_velocity.ranges = self.commands.base_velocity.limit_ranges.copy()
-        self.observations.policy.enable_corruption = False
-        self.events.push_robot = None

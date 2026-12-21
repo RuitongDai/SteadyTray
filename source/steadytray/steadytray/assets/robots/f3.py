@@ -12,7 +12,7 @@ from isaaclab.actuators import DelayedPDActuatorCfg
 from isaaclab.assets.articulation import ArticulationCfg
 from isaaclab.utils import configclass
 
-F3_URDF = Path(__file__).resolve().parents[1] / "model" / "F3" / "F3.urdf"
+F3_URDF = Path(__file__).resolve().parents[1] / "model" / "F3" / "F3_tray_holder.urdf"
 
 # Reference order for export. PhysX can enumerate the joints in a different order.
 F3_JOINT_ORDER = (
@@ -73,7 +73,7 @@ F3_CFG = F3ArticulationCfg(
     spawn=sim_utils.UrdfFileCfg(
         asset_path=str(F3_URDF),
         fix_base=False,
-        merge_fixed_joints=True,
+        merge_fixed_joints=False,
         activate_contact_sensors=True,
         joint_drive=sim_utils.UrdfConverterCfg.JointDriveCfg(
             target_type="none",
