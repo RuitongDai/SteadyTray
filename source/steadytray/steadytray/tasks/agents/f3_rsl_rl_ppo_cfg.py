@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""PPO runners for F3 locomotion pretraining and full-body fine-tuning."""
+"""PPO runners for F3 locomotion and tray carrying."""
 
 from isaaclab.utils import configclass
 
@@ -38,3 +38,10 @@ class F3PreLocomotionPPORunnerCfg(F3LocomotionPPORunnerCfg):
             "curriculum_threshold": 1.0,
         },
     )
+
+
+@configclass
+class F3SteadyTrayPPORunnerCfg(F3LocomotionPPORunnerCfg):
+    """Resume locomotion in the same experiment directory without the arm regularizer."""
+
+    run_name = "steady_tray"

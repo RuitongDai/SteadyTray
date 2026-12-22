@@ -43,8 +43,6 @@ class F3LocomotionEnvCfg(RobotEnvCfg):
         self.scene.terrain.visual_material = sim_utils.PreviewSurfaceCfg(diffuse_color=(0.4, 0.4, 0.4))
         self.scene.sky_light.spawn.texture_file = None
         self.curriculum.terrain_levels = None
-        self.commands.base_velocity.class_type = mdp.UniformVelocityBodyCommand
-        self.commands.base_velocity.debug_vis = False
 
         action = self.actions.JointPositionAction
         action.joint_names = list(F3_POLICY_JOINTS)

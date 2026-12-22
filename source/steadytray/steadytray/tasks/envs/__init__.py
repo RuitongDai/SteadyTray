@@ -16,6 +16,17 @@ for task_id, runner in (
     )
 
 gym.register(
+    id="F3-Steady-Tray",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.f3_steady_tray_env_cfg:F3SteadyTrayEnvCfg",
+        "play_env_cfg_entry_point": f"{__name__}.f3_steady_tray_env_cfg:F3SteadyTrayPlayEnvCfg",
+        "rsl_rl_cfg_entry_point": "steadytray.tasks.agents.f3_rsl_rl_ppo_cfg:F3SteadyTrayPPORunnerCfg",
+    },
+)
+
+gym.register(
     id="G1-Steady-Tray-Pre-Locomotion",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,

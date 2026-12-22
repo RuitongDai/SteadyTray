@@ -1,12 +1,14 @@
 # F3 训练与回放
 
-目前可运行 **阶段 1 预训练** 和 **阶段 1\* 全身行走微调**。两者都使用 [F3 裸机](source/steadytray/steadytray/assets/robots/f3.py)，尚未安装支架。阶段 2–4 的命令是后续接入模板，当前不能直接运行。
+阶段 1、可选阶段 1\* 和阶段 2 已注册。F3 从阶段 1 起就使用[带双腕支架的 URDF](source/steadytray/steadytray/assets/model/F3/F3_tray_holder.urdf)，阶段 2 再加入独立的空托盘。阶段 3、4 仍为命令模板。
+
+**当前训练路线**　阶段 1 已完成。跳过阶段 1\*，完成下方终端准备后，直接用 `model_9999.pt` 进行阶段 2 空托盘微调。
 
 | 阶段 | 任务 ID | 初始权重 | 场景 |
 | --- | --- | --- | --- |
 | 1 | `F3-Pre-Locomotion` | 从头训练 | 平地行走，额外抑制双臂动作与探索 |
 | 1\* 可选 | `F3-Locomotion` | 阶段 1 | 平地全身行走，去掉双臂额外正则项 |
-| 2 待接入 | `F3-Steady-Tray` | 阶段 1 或 1\* | 双腕支架和独立的空托盘 |
+| 2 | `F3-Steady-Tray` | 阶段 1 或 1\* | 双腕支架和独立的空托盘 |
 | 3 待接入 | `F3-Steady-Object` | 阶段 2 | 托盘上增加单个物体，训练教师编码器与适配器 |
 | 4 待接入 | `F3-Steady-Object-Distillation` | 阶段 3 | 用相机坐标系下的物体观测蒸馏学生编码器 |
 
@@ -33,7 +35,7 @@ ls -1 logs/rsl_rl/f3_locomotion/
 
 ```bash
 python scripts/rsl_rl/play.py --task F3-Pre-Locomotion \
-  --checkpoint logs/rsl_rl/f3_locomotion/2026-12-21_14-45-06_pre_locomotion/model_1500.pt \
+  --checkpoint logs/rsl_rl/f3_locomotion/2026-12-21_18-05-05_pre_locomotion/model_9999.pt \
   --num_envs 1 --device cuda:0 --real-time
 ```
 
@@ -60,8 +62,8 @@ python scripts/rsl_rl/play.py --task F3-Pre-Locomotion \
 
 ```bash
 python scripts/rsl_rl/train.py --task F3-Pre-Locomotion \
-  --resume --load_run '2026-12-21_14-45-06_pre_locomotion$' \
-  --checkpoint 'model_1500\.pt$' --run_name resume_pre_locomotion \
+  --resume --load_run '2026-12-21_18-05-05_pre_locomotion$' \
+  --checkpoint 'model_9999\.pt$' --run_name resume_pre_locomotion \
   --num_envs 4096 --max_iterations 500 --device cuda:0 --headless
 ```
 
@@ -80,6 +82,40 @@ python scripts/rsl_rl/play.py --task F3-Locomotion \
   --load_run '.*_full_body$' --num_envs 4 --device cuda:0 --real-time
 ```
 
+## 阶段 2　空托盘微调
+
+[环境配置](source/steadytray/steadytray/tasks/envs/f3_steady_tray_env_cfg.py)沿用 F3 的 28 维动作和 465 / 480 维 Actor / Critic 输入。托盘中心初始位置相对骨盆为 `(0.3345, 0, 0.2675)` 米，底面高出支撑板 1 毫米。[PPO 配置](source/steadytray/steadytray/tasks/agents/f3_rsl_rl_ppo_cfg.py)取消双臂额外正则项，环境保留较宽松的双臂姿态奖励，并加入托盘稳定和支架接触奖励。
+
+### 从阶段 1 开始训练
+
+下面指定本机已完成的阶段 1 权重，再训练 10000 轮。结果写入 `logs/rsl_rl/f3_locomotion/<时间戳>_steady_tray/`。
+
+```bash
+python scripts/rsl_rl/train.py --task F3-Steady-Tray \
+  --resume --load_run '2026-12-21_18-05-05_pre_locomotion$' \
+  --checkpoint 'model_9999\.pt$' --run_name steady_tray \
+  --num_envs 4096 --max_iterations 10000 --device cuda:0 --headless
+```
+
+如需先做小规模检查，将上面的参数改为 `--num_envs 64 --max_iterations 2 --run_name tray_smoke`。如果已完成阶段 1\* 并希望从它开始，改用 `--load_run '.*_full_body$'`，同时移除 `--checkpoint` 以加载该次训练的最新权重。
+
+### 回放阶段 2
+
+阶段 2 保存首个 checkpoint 后，回放最近一次空托盘训练。
+
+```bash
+python scripts/rsl_rl/play.py --task F3-Steady-Tray \
+  --load_run '.*_steady_tray$' --num_envs 4 --device cuda:0 --real-time
+```
+
+### 从阶段 2 断点续训
+
+```bash
+python scripts/rsl_rl/train.py --task F3-Steady-Tray \
+  --resume --load_run '.*_steady_tray$' --run_name steady_tray \
+  --num_envs 4096 --max_iterations 500 --device cuda:0 --headless
+```
+
 ## 查看日志与录制视频
 
 在另一个已激活环境的终端运行 TensorBoard。
@@ -88,7 +124,7 @@ python scripts/rsl_rl/play.py --task F3-Locomotion \
 tensorboard --logdir logs/rsl_rl/f3_locomotion --port 6006
 ```
 
-当前策略频率是 50 Hz。以下命令在无界面模式下录制约 10 秒，并将视频放到对应训练目录的 `videos/play/`。回放全身策略时要同时更换 `--task` 和 `--load_run`。
+当前策略频率是 50 Hz。以下命令在无界面模式下录制约 10 秒，并将视频放到对应训练目录的 `videos/play/`。录制其他阶段时要同时更换 `--task` 和 `--load_run`。
 
 ```bash
 python scripts/rsl_rl/play.py --task F3-Pre-Locomotion \
@@ -98,29 +134,14 @@ python scripts/rsl_rl/play.py --task F3-Pre-Locomotion \
 
 ### 如何选权重
 
-- 两个行走任务共用 `logs/rsl_rl/f3_locomotion/`。当前配置每 500 轮保存一次，正常结束时还会保存最后一轮。
+- 阶段 1、1\* 和 2 共用 `logs/rsl_rl/f3_locomotion/`。当前配置每 500 轮保存一次，正常结束时还会保存最后一轮。
 - `--load_run` 接受运行目录名的正则表达式。若有多个实验，按时间戳选择最近的匹配目录。要复现实验，请指定完整目录名并加 `$`。
 - `train.py` 的 `--checkpoint` 匹配所选运行目录中的文件名。`play.py` 的 `--checkpoint` 直接接文件路径。两者用法不同。
-- 训练时请核对终端的 `Loading model checkpoint from`。预训练与全身微调共用网络形状，选错阶段也可能成功加载。
+- 训练时请核对终端的 `Loading model checkpoint from`。这三个任务的网络形状相同，选错阶段也可能成功加载。
 
-## 阶段 2–4 命令模板（尚未注册）
+## 阶段 3–4 命令模板（尚未注册）
 
-下列任务名和运行目录后缀是建议约定。先在[任务注册文件](source/steadytray/steadytray/tasks/envs/__init__.py)接入对应的训练、回放和 Runner 配置，再使用以下命令。所有模板假设后续 Runner 也设置 `experiment_name = "f3_locomotion"`，因为[训练脚本](scripts/rsl_rl/train.py)只在当前实验目录下寻找上阶段权重。若改用独立目录，需要相应调整加载路径。
-
-### 阶段 2　空托盘微调
-
-先增加左右支架并验证支架接触，再由场景生成可自由运动的托盘。若跳过阶段 1\*，将训练命令的 `--load_run` 换成 `'.*_pre_locomotion$'`。当前裸机权重只能作为迁移起点，需复核带支架时的步态和关节顺序。
-
-```bash
-python scripts/rsl_rl/train.py --task F3-Steady-Tray \
-  --resume --load_run '.*_full_body$' --run_name tray_finetune \
-  --num_envs 2048 --max_iterations 10000 --device cuda:0 --headless
-```
-
-```bash
-python scripts/rsl_rl/play.py --task F3-Steady-Tray \
-  --load_run '.*_tray_finetune$' --num_envs 4 --device cuda:0 --real-time
-```
+这两个任务需先在[任务注册文件](source/steadytray/steadytray/tasks/envs/__init__.py)中接入。以下模板假设后续 Runner 继续使用 `experiment_name = "f3_locomotion"`。
 
 ### 阶段 3　单物体教师策略
 
@@ -128,7 +149,7 @@ python scripts/rsl_rl/play.py --task F3-Steady-Tray \
 
 ```bash
 python scripts/rsl_rl/train.py --task F3-Steady-Object \
-  --resume --load_run '.*_tray_finetune$' --run_name object_teacher \
+  --resume --load_run '.*_steady_tray$' --run_name object_teacher \
   --num_envs 2048 --max_iterations 10000 --device cuda:0 --headless
 ```
 
@@ -154,9 +175,7 @@ python scripts/rsl_rl/play.py --task F3-Steady-Object-Distillation \
 
 ## 附录　查看 G1 支架与托盘
 
-![从 G1 USD 网格渲染的整机与双腕特写，橙色高亮左右支架](doc/g1_tray_holder_preview.png)
-
-上图使用 USD 的原始几何和默认姿态，配色用于辨认支架。单独打开机器人 USD 时只能看到支架。独立托盘由[阶段 2 场景](source/steadytray/steadytray/tasks/envs/steady_tray_env_cfg.py#L21)创建。
+单独打开 [G1 机器人 USD](source/steadytray/steadytray/assets/usds/g1_side_tray_holder.usd) 可以查看双腕支架。独立托盘由[阶段 2 场景](source/steadytray/steadytray/tasks/envs/steady_tray_env_cfg.py#L21)创建。
 
 **查看训练资产**　在 `steadytray` 环境中运行 `isaacsim`，通过 **File → Open** 打开下面的文件。选中 Stage 下的 `g1_29dof_rev_1_0`，鼠标移到视口，按 `F` 聚焦。要看细节，搜索 `tray_holder_link`，选中左侧或右侧节点后再按 `F`。静态观察无需启动物理仿真。
 
