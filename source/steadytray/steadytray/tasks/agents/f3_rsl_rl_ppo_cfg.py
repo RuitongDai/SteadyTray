@@ -9,7 +9,7 @@ from isaaclab.utils import configclass
 
 from steadytray.tasks.envs.f3_locomotion_env_cfg import F3_POLICY_JOINTS
 
-from .rsl_rl_ppo_cfg import BasePPORunnerCfg, RslRlPpoAlgorithmCurriculumCfg
+from .rsl_rl_ppo_cfg import BasePPORunnerCfg, G1AdapterSteadyTrayRunnerCfg, RslRlPpoAlgorithmCurriculumCfg
 
 
 @configclass
@@ -45,3 +45,12 @@ class F3SteadyTrayPPORunnerCfg(F3LocomotionPPORunnerCfg):
     """Resume locomotion in the same experiment directory without the arm regularizer."""
 
     run_name = "steady_tray"
+
+
+@configclass
+class F3AdapterSteadyObjectRunnerCfg(G1AdapterSteadyTrayRunnerCfg):
+    """Use the shared Transformer and FiLM PPO settings with F3 stage 2 checkpoints."""
+
+    experiment_name = "f3_locomotion"
+    run_name = "object_teacher"
+    save_interval = 500

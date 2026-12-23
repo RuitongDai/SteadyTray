@@ -1,15 +1,15 @@
 # F3 训练与回放
 
-阶段 1、可选阶段 1\* 和阶段 2 已注册。F3 从阶段 1 起就使用[带双腕支架的 URDF](source/steadytray/steadytray/assets/model/F3/F3_tray_holder.urdf)，阶段 2 再加入独立的空托盘。阶段 3、4 仍为命令模板。
+阶段 1、可选阶段 1\*、阶段 2 和阶段 3 已注册。F3 从阶段 1 起就使用[带双腕支架的 URDF](source/steadytray/steadytray/assets/model/F3/F3_tray_holder.urdf)，阶段 2 加入独立的空托盘，阶段 3 在托盘上放一个随机圆柱体。
 
-**当前训练路线**　阶段 1 已完成。跳过阶段 1\*，完成下方终端准备后，直接用 `model_9999.pt` 进行阶段 2 空托盘微调。
+**当前训练路线**　已有阶段 2 空托盘权重。完成下方终端准备后，可直接开始阶段 3 单物体教师训练。
 
 | 阶段 | 任务 ID | 初始权重 | 场景 |
 | --- | --- | --- | --- |
 | 1 | `F3-Pre-Locomotion` | 从头训练 | 平地行走，额外抑制双臂动作与探索 |
 | 1\* 可选 | `F3-Locomotion` | 阶段 1 | 平地全身行走，去掉双臂额外正则项 |
 | 2 | `F3-Steady-Tray` | 阶段 1 或 1\* | 双腕支架和独立的空托盘 |
-| 3 待接入 | `F3-Steady-Object` | 阶段 2 | 托盘上增加单个物体，训练教师编码器与适配器 |
+| 3 | `F3-Steady-Object` | 阶段 2 | 单物体运输，训练 Transformer 教师编码器与 FiLM 适配器 |
 | 4 待接入 | `F3-Steady-Object-Distillation` | 阶段 3 | 用相机坐标系下的物体观测蒸馏学生编码器 |
 
 ## 每次打开终端
@@ -116,6 +116,43 @@ python scripts/rsl_rl/train.py --task F3-Steady-Tray \
   --num_envs 4096 --max_iterations 500 --device cuda:0 --headless
 ```
 
+## 阶段 3　单物体教师策略
+
+[环境配置](source/steadytray/steadytray/tasks/envs/f3_steady_object_env_cfg.py)沿用 F3 的 28 维动作和 465 维 Actor 输入，随机化圆柱体尺寸、质量、质心、摩擦和初始位置。物体信息来自仿真，加入噪声和延迟，无需相机。
+
+[训练配置](source/steadytray/steadytray/tasks/agents/f3_rsl_rl_ppo_cfg.py)使用 `AdaptedActorCritic`。PPO 冻结阶段 2 的基础 Actor 和动作输出层，更新 Transformer、三层 FiLM、Critic 和动作标准差。编码器输入为 32 帧 × 114 维，输出 64 维。Critic 输入为 630 维观测加 64 维编码。
+
+### 从阶段 2 开始训练
+
+保留 `--resume` 才会加载阶段 2 权重。以下命令自动选择最近一次空托盘训练的最新权重，结果写入 `logs/rsl_rl/f3_locomotion/<时间戳>_object_teacher/`。
+
+```bash
+python scripts/rsl_rl/train.py --task F3-Steady-Object \
+  --resume --load_run '.*_steady_tray$' --run_name object_teacher \
+  --num_envs 2048 --max_iterations 10000 --device cuda:0 --headless
+```
+
+首次跨阶段加载时，核对日志中的 `Loading model checkpoint from` 和 `Frozen Actor (FROZEN)`。`Resumed training: False` 表示已用基础策略初始化，第三阶段从第 0 轮开始。小规模检查可改用 `--num_envs 64 --max_iterations 3 --run_name object_smoke`。
+
+### 回放阶段 3
+
+```bash
+python scripts/rsl_rl/play.py --task F3-Steady-Object \
+  --load_run '.*_object_teacher$' --num_envs 4 --device cuda:0 --real-time
+```
+
+回放教师时不会自动导出 JIT 和 ONNX。编码器类型以模型摘要中的 `Type: TRANSFORMER` 为准，回放脚本开头的 GRU 提示是固定文本。
+
+### 从阶段 3 断点续训
+
+选择 `_object_teacher` 目录后，日志应显示 `Resumed training: True`，并恢复优化器和迭代编号。
+
+```bash
+python scripts/rsl_rl/train.py --task F3-Steady-Object \
+  --resume --load_run '.*_object_teacher$' --run_name object_teacher \
+  --num_envs 2048 --max_iterations 500 --device cuda:0 --headless
+```
+
 ## 查看日志与录制视频
 
 在另一个已激活环境的终端运行 TensorBoard。
@@ -134,33 +171,14 @@ python scripts/rsl_rl/play.py --task F3-Pre-Locomotion \
 
 ### 如何选权重
 
-- 阶段 1、1\* 和 2 共用 `logs/rsl_rl/f3_locomotion/`。当前配置每 500 轮保存一次，正常结束时还会保存最后一轮。
+- 阶段 1、1\*、2 和 3 共用 `logs/rsl_rl/f3_locomotion/`。当前配置每 500 轮保存一次，正常结束时还会保存最后一轮。
 - `--load_run` 接受运行目录名的正则表达式。若有多个实验，按时间戳选择最近的匹配目录。要复现实验，请指定完整目录名并加 `$`。
 - `train.py` 的 `--checkpoint` 匹配所选运行目录中的文件名。`play.py` 的 `--checkpoint` 直接接文件路径。两者用法不同。
-- 训练时请核对终端的 `Loading model checkpoint from`。这三个任务的网络形状相同，选错阶段也可能成功加载。
+- 阶段 1、1\* 和 2 的 Actor 形状相同。首次训练阶段 3 时，请核对加载路径包含 `_steady_tray`，避免误用行走权重。
 
-## 阶段 3–4 命令模板（尚未注册）
+## 阶段 4　学生编码器蒸馏（尚未注册）
 
-这两个任务需先在[任务注册文件](source/steadytray/steadytray/tasks/envs/__init__.py)中接入。以下模板假设后续 Runner 继续使用 `experiment_name = "f3_locomotion"`。
-
-### 阶段 3　单物体教师策略
-
-冻结持盘 Actor，训练教师编码器、适配器和 Critic。若选择动作残差，教师配置用 `ResidualActorCritic`，阶段 4 的 `adapter_type` 选 `residual`。若选择 FiLM，则对应 `AdaptedActorCritic` 和 `film`。
-
-```bash
-python scripts/rsl_rl/train.py --task F3-Steady-Object \
-  --resume --load_run '.*_steady_tray$' --run_name object_teacher \
-  --num_envs 2048 --max_iterations 10000 --device cuda:0 --headless
-```
-
-```bash
-python scripts/rsl_rl/play.py --task F3-Steady-Object \
-  --load_run '.*_object_teacher$' --num_envs 4 --device cuda:0 --real-time
-```
-
-### 阶段 4　学生编码器蒸馏
-
-需先配置 F3 的相机参考坐标系。回放学生使用蒸馏任务，回放教师使用上面的阶段 3 任务。
+以下命令为模板。需先配置 F3 的相机参考坐标系，设置 `adapter_type="film"` 与教师匹配，并注册蒸馏任务。回放学生使用蒸馏任务，回放教师使用上面的阶段 3 任务。
 
 ```bash
 python scripts/rsl_rl/train.py --task F3-Steady-Object-Distillation \
@@ -173,26 +191,4 @@ python scripts/rsl_rl/play.py --task F3-Steady-Object-Distillation \
   --load_run '.*_object_student$' --num_envs 4 --device cuda:0 --real-time
 ```
 
-## 附录　查看 G1 支架与托盘
-
-单独打开 [G1 机器人 USD](source/steadytray/steadytray/assets/usds/g1_side_tray_holder.usd) 可以查看双腕支架。独立托盘由[阶段 2 场景](source/steadytray/steadytray/tasks/envs/steady_tray_env_cfg.py#L21)创建。
-
-**查看训练资产**　在 `steadytray` 环境中运行 `isaacsim`，通过 **File → Open** 打开下面的文件。选中 Stage 下的 `g1_29dof_rev_1_0`，鼠标移到视口，按 `F` 聚焦。要看细节，搜索 `tray_holder_link`，选中左侧或右侧节点后再按 `F`。静态观察无需启动物理仿真。
-
-```text
-/home/dai/Projects/SteadyTray/source/steadytray/steadytray/assets/usds/g1_side_tray_holder.usd
-```
-
-**查看安装结构**　打开 [G1 URDF](deploy/deploy_mujoco/g1_xml/g1_tray_holder.urdf)，查看[左腕支架](deploy/deploy_mujoco/g1_xml/g1_tray_holder.urdf#L813)、[右腕支架](deploy/deploy_mujoco/g1_xml/g1_tray_holder.urdf#L1040)和[相机挂点](deploy/deploy_mujoco/g1_xml/g1_tray_holder.urdf#L595)。
-
-**查看完整场景**　在项目根目录打开 MuJoCo Viewer。第一条加载 URDF，关闭窗口后第二条加载包含 `plate` 和 `object` 的 MJCF。这是模型查看器，不会运行控制策略。
-
-```bash
-conda run --no-capture-output -n g1_deploy python -m mujoco.viewer \
-  --mjcf=deploy/deploy_mujoco/g1_xml/g1_tray_holder.urdf
-```
-
-```bash
-conda run --no-capture-output -n g1_deploy python -m mujoco.viewer \
-  --mjcf=deploy/deploy_mujoco/g1_xml/g1_tray_holder.xml
-```
+![img.png](img.png)

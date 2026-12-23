@@ -27,6 +27,17 @@ gym.register(
 )
 
 gym.register(
+    id="F3-Steady-Object",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.f3_steady_object_env_cfg:F3SteadyObjectEnvCfg",
+        "play_env_cfg_entry_point": f"{__name__}.f3_steady_object_env_cfg:F3SteadyObjectPlayEnvCfg",
+        "rsl_rl_cfg_entry_point": "steadytray.tasks.agents.f3_rsl_rl_ppo_cfg:F3AdapterSteadyObjectRunnerCfg",
+    },
+)
+
+gym.register(
     id="G1-Steady-Tray-Pre-Locomotion",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
