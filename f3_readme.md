@@ -1,8 +1,82 @@
 # F3 训练与回放
 
+## 环境配置（Conda）
+
+已有可用的 `steadytray` 环境，直接跳到[每次打开终端](#每次打开终端)。以下按本机 Ubuntu 22.04 和 RTX 5090 的配置安装。用 Conda 管理 Python 环境，在环境内用 `python -m pip` 安装仿真和训练依赖。
+
+### 1. 准备代码和系统依赖
+
+先安装 Miniconda 或 Anaconda，确认 `nvidia-smi` 能识别显卡。新机器可用以下命令准备两个同级仓库。若已克隆某个仓库，跳过对应的 `git clone`。
+
+```bash
+nvidia-smi
+sudo apt update
+sudo apt install -y git git-lfs cmake build-essential
+git lfs install
+mkdir -p ~/Projects
+cd ~/Projects
+git clone https://github.com/AllenHuangGit/IsaacLab_SteadyTray.git
+git clone https://github.com/RuitongDai/SteadyTray.git
+```
+
+使用包含 F3 任务的 SteadyTray 和配套的 Isaac Lab 分支。本机的 `IsaacLab_SteadyTray` 版本为 2.1.1（提交 `3e14846`），提供观测延迟和延迟终止等功能。
+
+### 2. 创建环境并安装 PyTorch 和 Isaac Sim
+
+```bash
+conda create -n steadytray python=3.10 pip -y
+conda activate steadytray
+python -m pip install --upgrade pip "setuptools<81" wheel toml requests
+python -m pip install torch==2.7.0 torchvision==0.22.0 \
+  --index-url https://download.pytorch.org/whl/cu128
+python -m pip install "isaacsim[all,extscache]==4.5.0.0" \
+  --extra-index-url https://pypi.nvidia.com
+```
+
+### 3. 安装 Isaac Lab、RSL-RL 和 SteadyTray
+
+保持 `steadytray` 环境处于激活状态。配套安装脚本会安装 Isaac Lab 扩展和 `rsl-rl-lib==2.3.3`。首次启动 Isaac Sim 时，按终端提示阅读许可协议。
+
+```bash
+cd ~/Projects/IsaacLab_SteadyTray
+./isaaclab.sh --install rsl_rl
+
+cd ~/Projects/SteadyTray
+python -m pip install -e source/steadytray
+python -m pip check
+```
+
+### 每次打开终端
+
+训练和回放均从项目根目录运行。`--load_run` 根据当前目录查找日志。保留 `PYTHONPATH` 这一行，确保第三阶段能导入 `scripts.rsl_rl.adapter`。
+
+```bash
+conda activate steadytray
+cd ~/Projects/SteadyTray
+export PYTHONPATH="$PWD:$PWD/scripts/rsl_rl${PYTHONPATH:+:$PYTHONPATH}"
+```
+
+### 验证环境
+
+首次安装后，先检查 GPU 和 Adapter 导入，再启动 Isaac Sim 列出任务。
+
+```bash
+python -c 'import torch, requests; print(torch.__version__, torch.version.cuda); print(torch.cuda.get_device_name(0))'
+python -c 'from scripts.rsl_rl.adapter.on_policy_runner import AdapterOnPolicyRunner; print(AdapterOnPolicyRunner.__name__)'
+python scripts/list_envs.py | grep 'F3-'
+```
+
+正常时会看到显卡名称、`AdapterOnPolicyRunner` 和下表中已注册的 F3 任务。首次训练后，可用以下命令查看本地训练记录。
+
+```bash
+ls -1 logs/rsl_rl/f3_locomotion/
+```
+
+## 训练路线
+
 阶段 1、可选阶段 1\*、阶段 2 和阶段 3 已注册。F3 从阶段 1 起就使用[带双腕支架的 URDF](source/steadytray/steadytray/assets/model/F3/F3_tray_holder.urdf)，阶段 2 加入独立的空托盘，阶段 3 在托盘上放一个随机圆柱体。
 
-**当前训练路线**　已有阶段 2 空托盘权重。完成下方终端准备后，可直接开始阶段 3 单物体教师训练。
+**当前训练路线**　本机已有阶段 2 空托盘权重，可直接开始阶段 3 单物体教师训练。新机器若没有权重，从阶段 1 开始。
 
 | 阶段 | 任务 ID | 初始权重 | 场景 |
 | --- | --- | --- | --- |
@@ -11,23 +85,6 @@
 | 2 | `F3-Steady-Tray` | 阶段 1 或 1\* | 双腕支架和独立的空托盘 |
 | 3 | `F3-Steady-Object` | 阶段 2 | 单物体运输，训练 Transformer 教师编码器与 FiLM 适配器 |
 | 4 待接入 | `F3-Steady-Object-Distillation` | 阶段 3 | 用相机坐标系下的物体观测蒸馏学生编码器 |
-
-## 每次打开终端
-
-在项目根目录运行以下命令。`--load_run` 依据当前工作目录查找日志。
-
-```bash
-conda activate steadytray
-cd /home/dai/Projects/SteadyTray
-export PYTHONPATH="$PWD:$PWD/scripts/rsl_rl${PYTHONPATH:+:$PYTHONPATH}"
-```
-
-查看本地已注册的 F3 任务和已有的训练记录。
-
-```bash
-python scripts/list_envs.py | grep 'F3-'
-ls -1 logs/rsl_rl/f3_locomotion/
-```
 
 ## 先回放已有的 F3 模型
 
