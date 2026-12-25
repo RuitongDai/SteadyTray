@@ -38,6 +38,17 @@ gym.register(
 )
 
 gym.register(
+    id="F3-Steady-Object-Distillation",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.f3_steady_object_distill_env_cfg:F3SteadyObjectDistillEnvCfg",
+        "play_env_cfg_entry_point": f"{__name__}.f3_steady_object_distill_env_cfg:F3SteadyObjectDistillPlayEnvCfg",
+        "rsl_rl_cfg_entry_point": "steadytray.tasks.agents.f3_rsl_rl_ppo_cfg:F3AdapterDistillationRunnerCfg",
+    },
+)
+
+gym.register(
     id="G1-Steady-Tray-Pre-Locomotion",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,

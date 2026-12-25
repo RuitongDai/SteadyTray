@@ -945,4 +945,34 @@
     <parent link="pelvis" />
     <child link="imu_in_pelvis" />
   </joint>
+  <!-- Intel RealSense D435 -->
+  <link name="d435_link">
+    <!-- 相机机身 -->
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.025 0.090 0.025"/>
+      </geometry>
+      <material name="camera_red">
+        <color rgba="1 0 0 1"/>
+      </material>
+    </visual>
+
+    <!-- 相机朝向指示线 -->
+<!--    <visual>-->
+<!--      <origin xyz="0.15 0 0" rpy="0 0 0"/>-->
+<!--      <geometry>-->
+<!--        <box size="0.30 0.003 0.003"/>-->
+<!--      </geometry>-->
+<!--      <material name="camera_green">-->
+<!--        <color rgba="0 1 0 1"/>-->
+<!--      </material>-->
+<!--    </visual>-->
+  </link>
+
+  <joint name="d435_joint" type="fixed">
+    <origin xyz="0.065 0 0.44" rpy="0 0.436332 0"/>
+    <parent link="torso_link"/>
+    <child link="d435_link"/>
+  </joint>
 </robot>

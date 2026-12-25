@@ -74,7 +74,7 @@ ls -1 logs/rsl_rl/f3_locomotion/
 
 ## 训练路线
 
-阶段 1、可选阶段 1\*、阶段 2 和阶段 3 已注册。F3 从阶段 1 起就使用[带双腕支架的 URDF](source/steadytray/steadytray/assets/model/F3/F3_tray_holder.urdf)，阶段 2 加入独立的空托盘，阶段 3 在托盘上放一个随机圆柱体。
+阶段 1、可选阶段 1\*、阶段 2、阶段 3 和阶段 4 已注册。F3 从阶段 1 起就使用[带双腕支架和 D435 Link 的 URDF](source/steadytray/steadytray/assets/model/F3/F3_tray_holder.urdf)，阶段 2 加入独立的空托盘，阶段 3 在托盘上放一个随机圆柱体，阶段 4 使用相机坐标系下的物体位姿蒸馏学生编码器。
 
 **当前训练路线**　本机已有阶段 2 空托盘权重，可直接开始阶段 3 单物体教师训练。新机器若没有权重，从阶段 1 开始。
 
@@ -84,7 +84,7 @@ ls -1 logs/rsl_rl/f3_locomotion/
 | 1\* 可选 | `F3-Locomotion` | 阶段 1 | 平地全身行走，去掉双臂额外正则项 |
 | 2 | `F3-Steady-Tray` | 阶段 1 或 1\* | 双腕支架和独立的空托盘 |
 | 3 | `F3-Steady-Object` | 阶段 2 | 单物体运输，训练 Transformer 教师编码器与 FiLM 适配器 |
-| 4 待接入 | `F3-Steady-Object-Distillation` | 阶段 3 | 用相机坐标系下的物体观测蒸馏学生编码器 |
+| 4 | `F3-Steady-Object-Distillation` | 阶段 3 | 用相机坐标系下的物体观测蒸馏学生编码器 |
 
 ## 先回放已有的 F3 模型
 
@@ -233,15 +233,26 @@ python scripts/rsl_rl/play.py --task F3-Pre-Locomotion \
 - `train.py` 的 `--checkpoint` 匹配所选运行目录中的文件名。`play.py` 的 `--checkpoint` 直接接文件路径。两者用法不同。
 - 阶段 1、1\* 和 2 的 Actor 形状相同。首次训练阶段 3 时，请核对加载路径包含 `_steady_tray`，避免误用行走权重。
 
-## 阶段 4　学生编码器蒸馏（尚未注册）
+## 阶段 4　学生编码器蒸馏
 
-以下命令为模板。需先配置 F3 的相机参考坐标系，设置 `adapter_type="film"` 与教师匹配，并注册蒸馏任务。回放学生使用蒸馏任务，回放教师使用上面的阶段 3 任务。
+[环境配置](source/steadytray/steadytray/tasks/envs/f3_steady_object_distill_env_cfg.py)使用 F3 的 `d435_link` 作为相机参考坐标系。教师输入为 32×114 维仿真特权历史，学生输入为 32×100 维本体和相机位姿历史，其中相机位姿为物体顶部位置 3 维加四元数 4 维。
+
+[蒸馏配置](source/steadytray/steadytray/tasks/agents/f3_rsl_rl_ppo_cfg.py)使用 `AdaptedStudentTeacher` 和 FiLM。第三阶段 Actor、FiLM、动作头、Critic 和教师 Transformer 冻结，只训练学生 Transformer 编码器。
+
+### 从阶段 3 开始训练
+
+首次跨阶段加载时，`--checkpoint` 只填写文件名正则，`--load_run` 指向第三阶段目录。日志应显示 `Adapter Type: FILM`、`Student Encoder (TRAINABLE)` 和 `Teacher Encoder (FROZEN)`。
 
 ```bash
 python scripts/rsl_rl/train.py --task F3-Steady-Object-Distillation \
-  --resume --load_run '.*_object_teacher$' --run_name object_student \
+  --resume --load_run '.*_object_teacher$' \
+  --checkpoint 'model_3500\\.pt$' --run_name object_student \
   --num_envs 2048 --max_iterations 10000 --device cuda:0 --headless
 ```
+
+小规模检查可改用 `--num_envs 64 --max_iterations 3 --run_name object_student_smoke`。
+
+### 回放阶段 4
 
 ```bash
 python scripts/rsl_rl/play.py --task F3-Steady-Object-Distillation \
